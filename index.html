@@ -315,17 +315,32 @@ function drawCrown(dogSize) {
 }
 
 // ─── Enemy types ─────────────────────────────────────────────────────────────
-function spawnEnemy() {
-  const types=['zako','shooter','tank'];
-  let w=[6,3,1];
-  if(level>=3)w=[4,4,2]; if(level>=5)w=[3,4,3];
-  const tot=w.reduce((a,b)=>a+b,0); let r=Math.random()*tot,type='zako';
-  for(let i=0;i<types.length;i++){r-=w[i];if(r<=0){type=types[i];break;}}
-  const e={type,x:30+Math.random()*(W-60),y:-30,hp:1,maxHp:1,
-    shotTimer:Math.floor(Math.random()*80),moveTimer:0,
-    speed:1.5+level*0.15,vx:(Math.random()-0.5)*1.2};
-  if(type==='tank'){e.hp=4;e.maxHp=4;e.speed*=0.6;}
-  if(type==='shooter'){e.hp=2;e.maxHp=2;e.speed*=0.8;}
+function spawnEnemy(xPos, yPos) {
+  // レベルに応じて敵タイプを解放
+  const types = level >= 3 ? ['zako','shooter','tank']
+              : level >= 2 ? ['zako','shooter']
+              : ['zako'];
+  const wMap  = { zako: 8, shooter: Math.min(level, 5), tank: Math.max(level - 2, 0) };
+  const tot   = types.reduce((s,t) => s + wMap[t], 0);
+  let r = Math.random() * tot, type = 'zako';
+  for (const t of types) { r -= wMap[t]; if (r <= 0) { type = t; break; } }
+
+  const e = {
+    type,
+    x: xPos !== undefined ? xPos : 30 + Math.random() * (W - 60),
+    y: yPos !== undefined ? yPos : -30,
+    hp: 1, maxHp: 1,
+    shotTimer: Math.floor(Math.random() * 80),
+    moveTimer: 0,
+    // L1はのんびり、レベルで加速
+    speed: 1.0 + level * 0.20,
+    vx: (Math.random() - 0.5) * 0.9,
+    // 🐧 ヨチヨチ歩き用パラメータ（レベルで揺れ増大）
+    swayPhase: Math.random() * Math.PI * 2,
+    swayAmp:   Math.min(0.4 + level * 0.18, 3.0),
+  };
+  if (type === 'tank')    { e.hp = 4; e.maxHp = 4; e.speed *= 0.65; }
+  if (type === 'shooter') { e.hp = 2; e.maxHp = 2; e.speed *= 0.80; }
   enemies.push(e);
 }
 
@@ -360,7 +375,9 @@ function drawEnemy(e) {
     ctx.strokeStyle='#ffffff44'; ctx.lineWidth=1; ctx.strokeRect(-bw/2,by,bw,bh);
   } else {
     const sz=PENGUIN_SIZE[e.type]||32, glow=PENGUIN_GLOW[e.type]||'#ff8800';
-    drawPenguin(sz,glow,12);
+    // レベルが上がるほどグローが強くなってだんだん怒り顔っぽく
+    const glowSz = Math.min(10 + level * 2, 24);
+    drawPenguin(sz, glow, glowSz);
     if (e.type==='tank') {
       const frac=e.hp/e.maxHp; ctx.shadowBlur=0;
       ctx.fillStyle='#003322'; ctx.fillRect(-14,sz/2+PENGUIN_OY+2,28,5);
@@ -403,7 +420,8 @@ function playerShoot() {
 
 function enemyShoot(e) {
   const dx=player.x-e.x,dy=player.y-e.y,dist=Math.hypot(dx,dy)||1;
-  const spd=3.5+level*0.2;
+  // L1は遅め、レベルで加速
+  const spd = 2.5 + level * 0.30;
   const oy=e.type==='boss'?e.y+BOSS_SIZE/2+PENGUIN_OY:e.y+18;
   if (e.type==='boss') {
     if(e.phase===0){for(let i=-2;i<=2;i++){const ang=Math.atan2(dy,dx)+i*0.22;
@@ -467,8 +485,29 @@ function update() {
   if(comboTimer>0){comboTimer--;if(comboTimer===0)combo=0;}
 
   if(!bossActive){
-    const sr2=Math.max(90-level*8,22);
-    if(frame%sr2===0)spawnEnemy();
+    // L1:120f間隔→レベルで短縮。L10以降は18f
+    const spawnRate = Math.max(130 - level * 12, 18);
+    if (frame % spawnRate === 0) {
+      // レベルで複数同時出現（かわいい編隊登場）
+      let count = 1;
+      if      (level >= 5 && Math.random() < 0.30) count = 3;
+      else if (level >= 3 && Math.random() < 0.40) count = 2;
+
+      if (count === 1) {
+        spawnEnemy();
+      } else {
+        // 等間隔に整列、少しずつ遅れて登場
+        const spacing = 54;
+        const cx = 65 + Math.random() * (W - 130);
+        for (let i = 0; i < count; i++) {
+          const ox = (i - (count - 1) / 2) * spacing;
+          spawnEnemy(
+            Math.max(30, Math.min(W - 30, cx + ox)),
+            -30 - i * 18  // 縦にも少しずらしてかわいく
+          );
+        }
+      }
+    }
     if(score>=nextBossScore&&enemies.length<4){spawnBoss();nextBossScore+=800+level*200;}
   }
 
@@ -483,10 +522,13 @@ function update() {
       e.phase=e.hp<e.maxHp*0.33?2:e.hp<e.maxHp*0.66?1:0;
       e.shotTimer++;if(e.shotTimer>=[70,50,35][e.phase]){enemyShoot(e);e.shotTimer=0;}
     } else {
-      e.y+=e.speed; e.x+=e.vx; if(e.x<20||e.x>W-20)e.vx*=-1;
+      e.y += e.speed;
+      // 🐧 ヨチヨチ歩き（サイン波でゆらゆら、レベルで激しく）
+      e.x += e.vx + Math.sin(frame * 0.06 + e.swayPhase) * (e.swayAmp || 0.5);
+      if (e.x < 20 || e.x > W - 20) e.vx *= -1;
       e.shotTimer++;
-      const si=e.type==='shooter'?Math.max(100-level*8,40):Math.max(120-level*6,60);
-      if(e.shotTimer>=si){enemyShoot(e);e.shotTimer=0;}
+      const si = e.type==='shooter' ? Math.max(100 - level*8, 40) : Math.max(120 - level*6, 60);
+      if (e.shotTimer >= si) { enemyShoot(e); e.shotTimer = 0; }
     }
     bullets.forEach((b,bi)=>{
       if(!b.friendly)return;
@@ -496,7 +538,8 @@ function update() {
     if(e.hp<=0){
       const pts=e.type==='boss'?500+level*100:e.type==='tank'?80:e.type==='shooter'?40:10;
       combo++;comboTimer=120; score+=pts*Math.min(combo,8);
-      spawnExplosion(e.x,e.y,e.type==='boss'?'#ff4400':'#ff8800',e.type==='boss'?60:18);
+      // 💗 ペンギンはピンクのキラキラで散る（ボスは赤）
+      spawnExplosion(e.x,e.y,e.type==='boss'?'#ff4400':'#ffaacc',e.type==='boss'?60:20);
       if(e.type==='boss'){bossActive=false;levelUp();}
       spawnPowerup(e.x,e.y); updateUI(); return false;
     }
