@@ -206,7 +206,7 @@ function loadImages() {
     const sources = {
       // dog = 主人公（クマ）, penguin = 敵（ペンギン）
       dog:     encodeURI('画像/BCO.bd9d0140-f79e-4d21-8104-47f9f6a4a81a.png'),
-      penguin: encodeURI('画像/BCO.e75b81ff-55ab-4170-bb01-6df975b377c8.png')
+      penguin: encodeURI('画像/IMG_1184.png')
     };
     let remaining = Object.keys(sources).length;
     const done = () => { if (--remaining===0) resolve(); };
@@ -223,23 +223,10 @@ function loadImages() {
 // ─── State ───────────────────────────────────────────────────────────────────
 let state = 'title';
 let score, lives, level, frame, bombs, combo, comboTimer;
-let player, bullets, enemies, enemyBullets, particles, stars, powerups, screams;
+let player, bullets, enemies, enemyBullets, particles, stars, powerups;
 let bossActive, bossHP, bossMaxHP, nextBossScore;
 let invincible, invincibleTimer, levelUpTimer;
 
-// ペンギン断末魔バリエーション
-const PENGUIN_SCREAMS = [
-  'ぺえええええええ！！！',
-  'ぺぇぇぇぇぇ！！！！',
-  'ぺ！？！？！？！？',
-  'ぺえええええええええ！！！！',
-  'ぺぇ～～～！！！',
-  'ぺぺぺぺぺぺぺ！！！',
-  'ぺ…（終）',
-  'なぜ…ぺ…',
-  'ぎゃあ！ぺえ！',
-  'まだぺえ！まだぺえ！',
-];
 const keys = {};
 let shotCooldown = 0;
 
@@ -282,7 +269,7 @@ function initGame() {
   invincible=false; invincibleTimer=0; levelUpTimer=0; shotCooldown=0;
   touchActive=false;
   player={x:W/2, y:H-80, w:32, h:32, speed:4};
-  bullets=[]; enemies=[]; enemyBullets=[]; particles=[]; powerups=[]; screams=[];
+  bullets=[]; enemies=[]; enemyBullets=[]; particles=[]; powerups=[];
   stars=Array.from({length:120},()=>({
     x:Math.random()*W, y:Math.random()*H,
     r:Math.random()*1.5+0.3, speed:Math.random()*1.2+0.3, brightness:Math.random()
@@ -406,61 +393,6 @@ function spawnPowerup(x,y){
   if(Math.random()<0.25) powerups.push({x,y,type:Math.random()<0.5?'bomb':'life',vy:1.5});
 }
 
-function spawnScream(x,y){
-  const text=PENGUIN_SCREAMS[Math.floor(Math.random()*PENGUIN_SCREAMS.length)];
-  screams.push({
-    x, y:y-10,
-    text,
-    timer:0, maxTime:90,
-    vx:(Math.random()-0.5)*0.6,
-    vy:-0.9,
-    baseRot:(Math.random()-0.5)*0.3,
-  });
-}
-
-function drawScreams(){
-  screams.forEach(s=>{
-    const t=s.timer/s.maxTime;          // 0→1
-    const alpha=t>0.65?1-(t-0.65)/0.35:1;
-
-    // ポップイン：0-10%で1.8倍→通常、その後ブルブル
-    const scale=t<0.11?1+(1-t/0.11)*0.8
-              :1+Math.sin(s.timer*0.8)*0.06;
-
-    ctx.save();
-    ctx.globalAlpha=alpha;
-    ctx.translate(s.x, s.y);
-    ctx.rotate(s.baseRot+Math.sin(s.timer*0.25)*0.1);
-    ctx.scale(scale,scale);
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-
-    // サイズは文字数で少し調整
-    const fsize=s.text.length>8?13:15;
-    ctx.font=`bold ${fsize}px "Hiragino Kaku Gothic ProN","Meiryo",sans-serif`;
-
-    // 黒縁（コミック風）
-    ctx.strokeStyle='#000022';
-    ctx.lineWidth=5;
-    ctx.strokeText(s.text,0,0);
-
-    // 本文：レインボー回転カラー
-    const hue=(s.timer*14+s.x*1.5)%360;
-    ctx.fillStyle=`hsl(${hue},100%,72%)`;
-    ctx.fillText(s.text,0,0);
-
-    // 感嘆符まわりにキラキラ
-    if(s.timer%8<4){
-      ctx.fillStyle=`hsla(${hue+60},100%,90%,0.9)`;
-      ctx.font='bold 9px sans-serif';
-      ctx.fillText('✦',18,-14);
-      ctx.fillText('✦',-20,-12);
-    }
-
-    ctx.restore();
-  });
-}
-
 // ─── Shooting ─────────────────────────────────────────────────────────────────
 function playerShoot() {
   const offsets=[0];
@@ -566,7 +498,6 @@ function update() {
       combo++;comboTimer=120; score+=pts*Math.min(combo,8);
       spawnExplosion(e.x,e.y,e.type==='boss'?'#ff4400':'#ff8800',e.type==='boss'?60:18);
       if(e.type==='boss'){bossActive=false;levelUp();}
-      else { spawnScream(e.x, e.y); } // ペンギン断末魔
       spawnPowerup(e.x,e.y); updateUI(); return false;
     }
     return e.y<H+80;
@@ -593,12 +524,6 @@ function update() {
   });
 
   particles=particles.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=0.05;p.life-=p.decay;return p.life>0;});
-
-  // 断末魔テキスト更新
-  screams=screams.filter(s=>{
-    s.x+=s.vx; s.y+=s.vy; s.timer++;
-    return s.timer<s.maxTime;
-  });
 
   updateUI();
 }
@@ -632,7 +557,6 @@ function draw(){
   bullets.forEach(drawBullet);
   enemies.forEach(drawEnemy);
   drawPlayer();
-  drawScreams(); // ペンギン断末魔（一番手前に描画）
 
   // ボムHUD（キーボード用）
   if (!isMobile){
